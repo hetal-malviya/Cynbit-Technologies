@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cynbit role finder (prototype)</title>
+<style>
+:root{--bg:#f5f9f9;--card:#fff;--ink:#0d2528;--teal:#006067;--line:#cddfe0;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#081516;--card:#0f2224;--ink:#e6f2f2;--teal:#52c7cc;--line:#244346}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:32px 16px}
+h1{font-size:2rem;margin:0;color:var(--teal)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px}
+#q{flex:1 1 220px}
+ul{list-style:none;padding:0}
+li{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+li div{flex:1 1 240px}
+a{color:var(--teal)}
+button{cursor:pointer}
+button[aria-pressed=true]{border-color:var(--teal);color:var(--teal);font-weight:600}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+</style>
+<main>
+<h1>Find your role at Cynbit</h1>
+<p>A candidate’s prototype, not an official Cynbit page.</p>
+<div class="bar">
+<input id="q" type="search" placeholder="Search, e.g. backend" aria-label="Search roles">
+<select id="type" aria-label="Role type"><option value="">All types<option>Internship<option>Full-time</select>
+<select id="team" aria-label="Team"><option value="">All teams<option>Tech<option>Business<option>Marketing &amp; Growth</select>
+<button id="saved" aria-pressed="false">Saved only</button>
+</div>
+<p id="status" role="status">Loading roles…</p>
+<ul id="list"></ul>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const fields = ['q', 'type', 'team'];
+let saved = new Set(), results = [], latest = 0;
+try { saved = new Set(JSON.parse(localStorage.getItem('saved') || '[]')); } catch {}
+
+function render() {
+  const only = $('saved').getAttribute('aria-pressed') === 'true';
+  const shown = results.filter((j) => !only || saved.has(j.url));
+  $('status').textContent = shown.length
+    ? `${shown.length} role${shown.length > 1 ? 's' : ''}`
+    : 'No roles match. Clear a filter or try another word.';
+  $('list').replaceChildren(...shown.map((j) => {
+    const li = document.createElement('li');
+    const info = document.createElement('div');
+    const link = Object.assign(document.createElement('a'), { href: j.url, textContent: j.title });
+    const meta = Object.assign(document.createElement('div'), { textContent: `${j.type}, ${j.team}` });
+    info.append(link, meta);
+    const b = Object.assign(document.createElement('button'), { textContent: saved.has(j.url) ? 'Saved' : 'Save' });
+    b.setAttribute('aria-pressed', saved.has(j.url));
+    b.onclick = () => {
+      saved.has(j.url) ? saved.delete(j.url) : saved.add(j.url);
+      try { localStorage.setItem('saved', JSON.stringify([...saved])); } catch {}
+      render();
+    };
+    li.append(info, b);
+    return li;
+  }));
+}
+
+async function load() {
+  const id = ++latest;
+  const params = new URLSearchParams(fields.map((f) => [f, $(f).value]).filter(([, v]) => v));
+  history.replaceState(null, '', params.size ? `?${params}` : location.pathname);
+  try {
+    const res = await fetch(`/api/jobs?${params}`);
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    if (id !== latest) return; // ignore out-of-order responses
+    results = data.results;
+    render();
+  } catch {
+    if (id !== latest) return;
+    $('list').replaceChildren();
+    $('status').textContent = 'Roles could not load. Refresh to try again.';
+  }
+}
+
+const start = new URLSearchParams(location.search);
+fields.forEach((f) => { $(f).value = start.get(f) || ''; $(f).oninput = load; });
+$('saved').onclick = (e) => {
+  e.target.setAttribute('aria-pressed', e.target.getAttribute('aria-pressed') !== 'true');
+  render();
+};
+load();
+</script>
+</html>
